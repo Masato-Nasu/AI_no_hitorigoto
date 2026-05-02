@@ -55,9 +55,8 @@ https://ai-no-hitorigoto.pages.dev
 7. 気に入らなければ `RELOAD`
 8. `SAVE` で画像保存
 
-```md
-![screenshot1](./screenshot1.png)
-![screenshot2](./screenshot2.png)
-![screenshot3](./screenshot3.png)
+## Screenshots
+
+screenshot1.png
 
 ```
