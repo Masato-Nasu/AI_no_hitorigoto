@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#080808"/>
+  <circle cx="256" cy="256" r="166" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="3"/>
+  <text x="256" y="238" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="92" font-weight="500" fill="#f4f4f1" letter-spacing="4">AI</text>
+  <text x="256" y="320" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="34" font-weight="400" fill="rgba(244,244,241,.72)" letter-spacing="5">HITORIGOTO</text>
+</svg>
