@@ -57,6 +57,5 @@ https://ai-no-hitorigoto.pages.dev
 
 ## Screenshots
 
-screenshot1.png
-
+![AIのひとりごと screenshot 1](./screenshot1.png)
 ```
