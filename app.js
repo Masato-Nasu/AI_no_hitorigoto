@@ -119,6 +119,7 @@
   els.fileInput.addEventListener('change', async (event) => {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
+    if(file.size>32*1024*1024){showError('画像は32MB以下を選んでください。');els.fileInput.value='';return;}
     try {
       await pickAndThink(file);
     } finally {
@@ -141,6 +142,7 @@
   });
 
   window.addEventListener('pagehide', stopCamera);
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js?v=2',{updateViaCache:'none'}).catch(()=>{});
 
   async function openCameraScreen() {
     els.setupScreen.classList.add('hidden');
