@@ -46,13 +46,14 @@
   let busy = false;
   let currentMode = 'live'; // live | still
 
-  loadStoredApiKey();
+  // Avoid racing an asynchronous legacy key migration with the user's edits.
+  const keyControls=[els.apiKeyInput,els.saveKeyCheck,els.clearKeyBtn,els.startBtn];
+  keyControls.forEach(el=>el.disabled=true);
+  void loadStoredApiKey().finally(()=>keyControls.forEach(el=>el.disabled=false));
 
   els.apiKeyInput.addEventListener('input', () => {
     apiKey = els.apiKeyInput.value.trim();
-    if (els.saveKeyCheck.checked) {
-      void saveApiKeyNow(false);
-    }
+    // Do not persist partial API keys while the user types.
   });
 
   els.saveKeyCheck.addEventListener('change', async () => {
@@ -60,8 +61,8 @@
       const ok = await saveApiKeyNow(true);
       if (ok) showSetupMessage('APIキーを保存しました。');
     } else {
-      await removeStoredApiKey();
-      showSetupMessage('APIキー保存をOFFにしました。');
+      const ok=await removeStoredApiKey();
+      showSetupMessage(ok?'APIキー保存をOFFにしました。':'旧保存領域の削除を確認できません。');
     }
   });
 
@@ -75,8 +76,8 @@
     apiKey = '';
     els.apiKeyInput.value = '';
     els.saveKeyCheck.checked = false;
-    await removeStoredApiKey();
-    showSetupMessage('保存されたAPIキーを削除しました。');
+    const ok=await removeStoredApiKey();
+    showSetupMessage(ok?'保存されたAPIキーを削除しました。':'保存領域の削除を確認できません。');
   });
 
   els.startBtn.addEventListener('click', async () => {
@@ -118,6 +119,7 @@
   els.fileInput.addEventListener('change', async (event) => {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
+    if(file.size>32*1024*1024){showError('画像は32MB以下を選んでください。');els.fileInput.value='';return;}
     try {
       await pickAndThink(file);
     } finally {
@@ -140,6 +142,7 @@
   });
 
   window.addEventListener('pagehide', stopCamera);
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js?v=2',{updateViaCache:'none'}).catch(()=>{});
 
   async function openCameraScreen() {
     els.setupScreen.classList.add('hidden');
@@ -166,7 +169,7 @@
       await els.video.play();
     } catch (err) {
       showError('カメラを起動できませんでした。ブラウザのカメラ許可、またはHTTPSで開いているか確認してください。');
-      console.warn(err);
+      console.warn('Operation failed.');
     }
   }
 
@@ -214,7 +217,7 @@
       els.reloadBtn.disabled = false;
       els.saveBtn.disabled = false;
     } catch (err) {
-      console.warn(err);
+      console.warn('Operation failed.');
       clearCaptureState();
       showError(humanizeError(err));
     } finally {
@@ -241,7 +244,7 @@
       els.reloadBtn.disabled = false;
       els.saveBtn.disabled = false;
     } catch (err) {
-      console.warn(err);
+      console.warn('Operation failed.');
       clearCaptureState();
       showError(humanizeError(err));
     } finally {
@@ -293,7 +296,7 @@
       els.reloadBtn.disabled = false;
       els.saveBtn.disabled = false;
     } catch (err) {
-      console.warn(err);
+      console.warn('Operation failed.');
       showError(humanizeError(err));
     } finally {
       setBusy(false);
@@ -315,41 +318,49 @@
   }
 
   async function requestViaProxy(imageDataUrl) {
-    const res = await fetch('./api/intuition', {
+    const res = await fetch(new URL('./api/intuition', location.href).href, {
       method: 'POST',
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(90000),
       headers: {
         'Content-Type': 'application/json',
         'X-OpenAI-API-Key': apiKey
       },
       body: JSON.stringify({ image: imageDataUrl, model: MODEL })
     });
-    const text = await res.text();
     if (!res.ok) {
-      const err = new Error(text || `Proxy request failed: ${res.status}`);
+      const err = new Error(`Proxy request failed: ${res.status}`);
       err.status = res.status;
       err.source = 'proxy';
       throw err;
     }
-    return parseOpenAIResponse(text);
+    return parseOpenAIResponse(await res.text());
   }
 
   async function requestDirect(imageDataUrl) {
     const res = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(90000),
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(buildOpenAIBody(imageDataUrl, MODEL))
     });
-    const text = await res.text();
     if (!res.ok) {
-      const err = new Error(text || `OpenAI request failed: ${res.status}`);
+      const err = new Error(`OpenAI request failed: ${res.status}`);
       err.status = res.status;
       err.source = 'direct';
       throw err;
     }
-    return parseOpenAIResponse(text);
+    return parseOpenAIResponse(await res.text());
   }
 
   function shouldFallbackDirect(err) {
@@ -376,6 +387,7 @@
         }
       ],
       instructions: getSubtitleInstructions(),
+      store: false,
       temperature: 0.92,
       max_output_tokens: 220
     };
@@ -407,7 +419,7 @@
     }
 
     if (data.error) {
-      throw new Error(data.error.message || JSON.stringify(data.error));
+      throw new Error('EMPTY_RESPONSE');
     }
 
     const outputText = data.output_text || extractOutputText(data);
@@ -492,64 +504,40 @@
     els.errorBox.classList.add('hidden');
   }
 
-  async function loadStoredApiKey() {
-    const saved = safeGetStorage(STORAGE_KEY) || await idbGet(STORAGE_KEY);
-    if (saved) {
-      els.apiKeyInput.value = saved;
-      els.saveKeyCheck.checked = true;
-      apiKey = saved;
-    }
+  // BYOK session storage: keep existing opted-in key for this tab, then remove
+  // its old persistent copies only after verifying that the session write worked.
+  function readSessionKey(){try{return sessionStorage.getItem(STORAGE_KEY)||'';}catch{return '';}}
+  function readLegacyKey(){try{return localStorage.getItem(STORAGE_KEY)||'';}catch{return '';}}
+  function writeSessionKey(key){
+    try{if(key)sessionStorage.setItem(STORAGE_KEY,key);else sessionStorage.removeItem(STORAGE_KEY);return readSessionKey()===key;}
+    catch{return false;}
   }
-
-  async function saveApiKeyNow(showFailureMessage) {
-    const key = els.apiKeyInput.value.trim();
-    if (!key) {
-      if (showFailureMessage) showSetupMessage('APIキーを入力してください。');
-      return false;
-    }
-
-    const localOk = safeSetStorage(STORAGE_KEY, key);
-    const idbOk = await idbSet(STORAGE_KEY, key);
-
-    if ((localOk || idbOk) && navigator.storage && navigator.storage.persist) {
-      try { await navigator.storage.persist(); } catch { /* ignore */ }
-    }
-
-    if (!(localOk || idbOk) && showFailureMessage) {
-      showSetupMessage('このブラウザでは保存できません。');
-    }
-    return localOk || idbOk;
+  async function removeLegacyKeys(){
+    let localOk=false;
+    try{localStorage.removeItem(STORAGE_KEY);localOk=localStorage.getItem(STORAGE_KEY)===null;}catch{}
+    const idbOk=await idbDelete(STORAGE_KEY);
+    return localOk&&idbOk;
   }
-
-  async function removeStoredApiKey() {
-    safeRemoveStorage(STORAGE_KEY);
-    await idbDelete(STORAGE_KEY);
+  async function loadStoredApiKey(){
+    const session=readSessionKey(),local=readLegacyKey(),legacyDb=await idbGet(STORAGE_KEY);
+    const saved=session||local||legacyDb;
+    if(!saved)return;
+    els.apiKeyInput.value=saved;els.saveKeyCheck.checked=true;apiKey=saved;
+    if(writeSessionKey(saved)){
+      if((local||legacyDb)&&!(await removeLegacyKeys()))showSetupMessage('旧保存領域の削除を確認できません。');
+    }else{showSetupMessage('APIキーは使用できますが、タブに保持できません。');}
   }
-
-  function safeGetStorage(key) {
-    try {
-      return window.localStorage ? localStorage.getItem(key) : '';
-    } catch {
-      return '';
-    }
+  async function saveApiKeyNow(showFailureMessage){
+    const key=els.apiKeyInput.value.trim();
+    if(!key){if(showFailureMessage)showSetupMessage('APIキーを入力してください。');return false;}
+    const ok=writeSessionKey(key);
+    if(!ok){if(showFailureMessage)showSetupMessage('このブラウザではタブに保持できません。');return false;}
+    if(!(await removeLegacyKeys())&&showFailureMessage)showSetupMessage('旧保存領域の削除を確認できません。');
+    return true;
   }
-
-  function safeSetStorage(key, value) {
-    try {
-      if (!window.localStorage) return false;
-      localStorage.setItem(key, value);
-      return localStorage.getItem(key) === value;
-    } catch {
-      return false;
-    }
-  }
-
-  function safeRemoveStorage(key) {
-    try {
-      if (window.localStorage) localStorage.removeItem(key);
-    } catch {
-      // ignore storage errors
-    }
+  async function removeStoredApiKey(){
+    const sessionOk=writeSessionKey('');
+    return (await removeLegacyKeys())&&sessionOk;
   }
 
   function openSettingsDb() {
@@ -568,6 +556,7 @@
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+      req.onblocked = () => reject(new Error('IndexedDB open blocked'));
     });
   }
 
@@ -585,31 +574,6 @@
       });
     } catch {
       return '';
-    }
-  }
-
-  async function idbSet(key, value) {
-    try {
-      const db = await openSettingsDb();
-      return await new Promise((resolve) => {
-        const tx = db.transaction(DB_STORE, 'readwrite');
-        const store = tx.objectStore(DB_STORE);
-        store.put(value, key);
-        tx.oncomplete = () => {
-          db.close();
-          resolve(true);
-        };
-        tx.onerror = () => {
-          db.close();
-          resolve(false);
-        };
-        tx.onabort = () => {
-          db.close();
-          resolve(false);
-        };
-      });
-    } catch {
-      return false;
     }
   }
 
