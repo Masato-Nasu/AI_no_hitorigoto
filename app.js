@@ -166,7 +166,7 @@
       await els.video.play();
     } catch (err) {
       showError('カメラを起動できませんでした。ブラウザのカメラ許可、またはHTTPSで開いているか確認してください。');
-      console.warn(err);
+      console.warn('Operation failed.');
     }
   }
 
@@ -214,7 +214,7 @@
       els.reloadBtn.disabled = false;
       els.saveBtn.disabled = false;
     } catch (err) {
-      console.warn(err);
+      console.warn('Operation failed.');
       clearCaptureState();
       showError(humanizeError(err));
     } finally {
@@ -241,7 +241,7 @@
       els.reloadBtn.disabled = false;
       els.saveBtn.disabled = false;
     } catch (err) {
-      console.warn(err);
+      console.warn('Operation failed.');
       clearCaptureState();
       showError(humanizeError(err));
     } finally {
@@ -293,7 +293,7 @@
       els.reloadBtn.disabled = false;
       els.saveBtn.disabled = false;
     } catch (err) {
-      console.warn(err);
+      console.warn('Operation failed.');
       showError(humanizeError(err));
     } finally {
       setBusy(false);
@@ -315,41 +315,49 @@
   }
 
   async function requestViaProxy(imageDataUrl) {
-    const res = await fetch('./api/intuition', {
+    const res = await fetch(new URL('./api/intuition', location.href).href, {
       method: 'POST',
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(90000),
       headers: {
         'Content-Type': 'application/json',
         'X-OpenAI-API-Key': apiKey
       },
       body: JSON.stringify({ image: imageDataUrl, model: MODEL })
     });
-    const text = await res.text();
     if (!res.ok) {
-      const err = new Error(text || `Proxy request failed: ${res.status}`);
+      const err = new Error(`Proxy request failed: ${res.status}`);
       err.status = res.status;
       err.source = 'proxy';
       throw err;
     }
-    return parseOpenAIResponse(text);
+    return parseOpenAIResponse(await res.text());
   }
 
   async function requestDirect(imageDataUrl) {
     const res = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(90000),
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(buildOpenAIBody(imageDataUrl, MODEL))
     });
-    const text = await res.text();
     if (!res.ok) {
-      const err = new Error(text || `OpenAI request failed: ${res.status}`);
+      const err = new Error(`OpenAI request failed: ${res.status}`);
       err.status = res.status;
       err.source = 'direct';
       throw err;
     }
-    return parseOpenAIResponse(text);
+    return parseOpenAIResponse(await res.text());
   }
 
   function shouldFallbackDirect(err) {
@@ -376,6 +384,7 @@
         }
       ],
       instructions: getSubtitleInstructions(),
+      store: false,
       temperature: 0.92,
       max_output_tokens: 220
     };
@@ -407,7 +416,7 @@
     }
 
     if (data.error) {
-      throw new Error(data.error.message || JSON.stringify(data.error));
+      throw new Error('EMPTY_RESPONSE');
     }
 
     const outputText = data.output_text || extractOutputText(data);

@@ -1,20 +1,42 @@
 const MAX_IMAGE_CHARS = 7_500_000;
 const DEFAULT_MODEL = 'gpt-4.1-mini';
 
+// Keep the original image ceiling and bound the JSON envelope before allocation.
+const MAX_BODY_BYTES=7_600_000;
+class InputError extends Error {constructor(status,message){super(message);this.status=status;}}
+async function readPayload(request){
+ const origin=request.headers.get('Origin');
+ if((origin&&origin!==new URL(request.url).origin)||request.headers.get('Sec-Fetch-Site')==='cross-site')throw new InputError(403,'Forbidden');
+ if((request.headers.get('Content-Type')||'').split(';',1)[0].trim().toLowerCase()!=='application/json')throw new InputError(415,'JSON required');
+ const length=request.headers.get('Content-Length');
+ if(length!==null&&(!/^\d+$/.test(length)||Number(length)>MAX_BODY_BYTES))throw new InputError(413,'Image is too large.');
+ if(!request.body)throw new InputError(400,'Invalid JSON.');
+ const reader=request.body.getReader(),chunks=[];let size=0;
+ try{
+  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BODY_BYTES){try{await reader.cancel();}catch{}throw new InputError(413,'Image is too large.');}chunks.push(value);}
+  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  const payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if(!payload||typeof payload!=='object'||Array.isArray(payload))throw new InputError(400,'Invalid JSON object.');
+  return payload;
+ }catch(e){if(e instanceof InputError)throw e;throw new InputError(400,'Invalid JSON.');}
+ finally{reader.releaseLock();}
+}
+
 export async function onRequestPost(context) {
   const { request } = context;
 
   try {
     const apiKey = readApiKey(request);
-    if (!apiKey) {
+    if (!/^[\x21-\x7e]{18,500}$/.test(apiKey)) {
       return json({ error: { message: 'OpenAI API key is required.' } }, 400);
     }
 
-    const payload = await request.json();
+    const payload = await readPayload(request);
     const image = typeof payload.image === 'string' ? payload.image : '';
-    const model = typeof payload.model === 'string' && payload.model.trim() ? payload.model.trim() : DEFAULT_MODEL;
+    const model = payload.model === undefined ? DEFAULT_MODEL : payload.model;
+    if(model!==DEFAULT_MODEL)return json({error:{message:'Unsupported model.'}},400);
 
-    if (!/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(image)) {
+    if (image.length <= MAX_IMAGE_CHARS && !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(image)) {
       return json({ error: { message: 'A valid image data URL is required.' } }, 400);
     }
     if (image.length > MAX_IMAGE_CHARS) {
@@ -23,6 +45,11 @@ export async function onRequestPost(context) {
 
     const upstream = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
+      redirect: 'manual',
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(80000),
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
@@ -30,16 +57,14 @@ export async function onRequestPost(context) {
       body: JSON.stringify(buildOpenAIBody(image, model))
     });
 
-    const text = await upstream.text();
-    return new Response(text, {
-      status: upstream.status,
-      headers: {
-        'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store'
-      }
-    });
+    if(upstream.status>=300&&upstream.status<400)return json({error:{message:'Unexpected upstream redirect.'}},502);
+    if(!upstream.ok)return json({error:{message:`OpenAI API error (${upstream.status}).`}},upstream.status);
+    const data=await upstream.json();
+    if(!data||typeof data!=='object'||data.error)return json({error:{message:'Invalid upstream response.'}},502);
+    return json(data);
   } catch (error) {
-    return json({ error: { message: error && error.message ? error.message : 'Server error.' } }, 500);
+    if(error instanceof InputError)return json({error:{message:error.message}},error.status);
+    return json({error:{message:'OpenAI API request failed.'}},502);
   }
 }
 
@@ -75,6 +100,7 @@ function buildOpenAIBody(imageDataUrl, model) {
       }
     ],
     instructions: getSubtitleInstructions(),
+    store: false,
     temperature: 0.92,
     max_output_tokens: 220
   };
@@ -102,7 +128,8 @@ function json(value, status = 200) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
     }
   });
 }
