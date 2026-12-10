@@ -29,7 +29,7 @@
 
         <label class="check-row">
           <input id="saveKeyCheck" type="checkbox" />
-          <span>この端末にAPIキーを保存する</span>
+          <span>このタブを開いている間はAPIキーを保持する</span>
         </label>
         <p class="note">初期状態では保存しません。キーはシャッター時だけ使用します。</p>
 
@@ -91,6 +91,6 @@
   <input id="fileInput" class="hidden" type="file" accept="image/*" />
   <canvas id="captureCanvas" class="hidden" aria-hidden="true"></canvas>
   <canvas id="exportCanvas" class="hidden" aria-hidden="true"></canvas>
-  <script src="./app.js" defer></script>
+  <script src="./app.js?v=2" defer></script>
 </body>
 </html>

@@ -42,13 +42,13 @@ https://ai-no-hitorigoto.pages.dev
 このアプリは、利用者自身の OpenAI API Key を入力して使います。
 
 初期状態ではAPIキーは保存されません。  
-「この端末にAPIキーを保存する」をONにした場合のみ、ブラウザ内に保存します。
+「このタブを開いている間はAPIキーを保持する」をONにした場合のみ、タブのsessionStorageに保持します。タブを閉じた後は再入力が必要になる場合があります。
 
 ## How to Use
 
 1. アプリを開く
 2. OpenAI API Key を入力
-3. 必要なら「この端末にAPIキーを保存する」をON
+3. 必要なら「このタブを開いている間はAPIキーを保持する」をON
 4. `START`
 5. カメラで撮影、または `PICK` で画像を選択
 6. 字幕が生成される
@@ -59,3 +59,5 @@ https://ai-no-hitorigoto.pages.dev
 
 ![AIのひとりごと screenshot 1](./screenshot1.png)
 ```
+
+2026-12-10: 旧localStorage / IndexedDBの保存キーはタブへの移行確認後に該当キーだけ削除します。写真の生成通信は固定送信先・リダイレクト拒否・JSON/容量制限を使用し、Responses APIにはstore:falseを指定します。
