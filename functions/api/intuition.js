@@ -1,5 +1,5 @@
 const MAX_IMAGE_CHARS = 7_500_000;
-const DEFAULT_MODEL = 'gpt-4.1-mini';
+const DEFAULT_MODEL = 'gpt-6-luna';
 
 // Keep the original image ceiling and bound the JSON envelope before allocation.
 const MAX_BODY_BYTES=7_600_000;
@@ -33,8 +33,8 @@ export async function onRequestPost(context) {
 
     const payload = await readPayload(request);
     const image = typeof payload.image === 'string' ? payload.image : '';
-    const model = payload.model === undefined ? DEFAULT_MODEL : payload.model;
-    if(model!==DEFAULT_MODEL)return json({error:{message:'Unsupported model.'}},400);
+    const requested = payload.model;
+    if(requested!==undefined && ![DEFAULT_MODEL,'gpt-4.1-mini','gpt-4.1-mini-2025-04-14'].includes(requested))return json({error:{message:'Unsupported model.'}},400);
 
     if (image.length <= MAX_IMAGE_CHARS && !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(image)) {
       return json({ error: { message: 'A valid image data URL is required.' } }, 400);
@@ -54,7 +54,7 @@ export async function onRequestPost(context) {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(buildOpenAIBody(image, model))
+      body: JSON.stringify(buildOpenAIBody(image, DEFAULT_MODEL))
     });
 
     if(upstream.status>=300&&upstream.status<400)return json({error:{message:'Unexpected upstream redirect.'}},502);
@@ -101,7 +101,7 @@ function buildOpenAIBody(imageDataUrl, model) {
     ],
     instructions: getSubtitleInstructions(),
     store: false,
-    temperature: 0.92,
+    reasoning: { effort: 'none' },
     max_output_tokens: 220
   };
 }
