@@ -2,7 +2,7 @@
   'use strict';
 
   const APP_NAME = 'AIのひとりごと';
-  const MODEL = 'gpt-4.1-mini';
+  const MODEL = 'gpt-6-luna';
   const STORAGE_KEY = 'ai-no-hitorigoto.openai-key';
   const DB_NAME = 'ai-no-hitorigoto-store';
   const DB_STORE = 'settings';
@@ -388,7 +388,7 @@
       ],
       instructions: getSubtitleInstructions(),
       store: false,
-      temperature: 0.92,
+      reasoning: { effort: 'none' },
       max_output_tokens: 220
     };
   }
