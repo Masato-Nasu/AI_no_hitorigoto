@@ -19,7 +19,7 @@ test('reject malformed, oversized and cross-origin photo requests before upstrea
 test('fixed OpenAI destination, store false, manual redirect rejection, generic errors',async()=>{
  const old=globalThis.fetch;let calls=0;
  try{
-  globalThis.fetch=async(url,init)=>{calls++;assert.equal(url,'https://api.openai.com/v1/responses');assert.equal(init.redirect,'manual');assert.equal(init.headers.Authorization,'Bearer '+key);assert.equal(init.credentials,'omit');assert.equal(init.cache,'no-store');assert.equal(JSON.parse(init.body).store,false);return new Response('private fixture',{status:302,headers:{Location:'https://evil.invalid/'}});};
+  globalThis.fetch=async(url,init)=>{calls++;assert.equal(url,'https://api.openai.com/v1/responses');assert.equal(init.redirect,'manual');assert.equal(init.headers.Authorization,'Bearer '+key);assert.equal(init.credentials,'omit');assert.equal(init.cache,'no-store');assert.equal(JSON.parse(init.body).store,false);assert.equal(JSON.parse(init.body).model,'gpt-6-luna');assert.deepEqual(JSON.parse(init.body).reasoning,{effort:'none'});return new Response('private fixture',{status:302,headers:{Location:'https://evil.invalid/'}});};
   const redirect=await onRequestPost({request:req(body)});assert.equal(redirect.status,502);assert.equal(redirect.headers.get('Location'),null);assert(!(await redirect.text()).includes('private fixture'));assert.equal(calls,1);
   globalThis.fetch=async()=>Response.json({error:{message:key}},{status:401});const err=await onRequestPost({request:req(body)});assert.equal(err.status,401);assert(!(await err.text()).includes(key));
   const result={output_text:'{"en":"small thought","ja":"小さな思考"}'};
