@@ -11,7 +11,7 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
   await context.route('**/*',async route=>{
    const req=route.request(),url=req.url();
    if(url===origin+'/api/intuition'){
-    calls++;assert.equal(req.headers()['x-openai-api-key'],key);assert.equal(req.method(),'POST');assert.equal(req.postDataJSON().model,'gpt-4.1-mini');assert(req.postDataJSON().image.startsWith('data:image/jpeg;base64,'));
+    calls++;assert.equal(req.headers()['x-openai-api-key'],key);assert.equal(req.method(),'POST');assert.equal(req.postDataJSON().model,'gpt-6-luna');assert(req.postDataJSON().image.startsWith('data:image/jpeg;base64,'));
     if(mode==='redirect')return route.fulfill({status:302,headers:{Location:'https://example.invalid/'}});
     if(mode==='error')return route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({error:{message:key}})});
     return route.fulfill({contentType:'application/json',body:JSON.stringify({output_text:'{"en":"small thought","ja":"小さな思考"}'})});
